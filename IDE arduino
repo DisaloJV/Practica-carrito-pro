@@ -1,0 +1,107 @@
+#include <WiFi.h>
+#include <WiFiUdp.h>
+
+const char* AP_SSID = "CarritoCorazon";
+const char* AP_PASS = "12345678";      
+const uint16_t PUERTO_UDP = 4210;
+
+const int VEL_AVANCE = 200;
+const int VEL_GIRO   = 170;            
+const unsigned long TIEMPO_SEGURIDAD = 400;  
+
+// ------------------------- Pines -------------------------
+#define DIR_CLK   18
+#define DIR_SER   23
+#define DIR_LATCH 19
+#define DIR_EN    16
+#define PWM_M1    25   
+#define PWM_M2    26   
+
+#define M1_A 2
+#define M1_B 3
+#define M2_A 1
+#define M2_B 4
+
+uint8_t estado = 0;
+char ultimoCmd = 'S';
+unsigned long ultimaRecepcion = 0;
+WiFiUDP udp;
+
+void enviar() {
+  digitalWrite(DIR_LATCH, LOW);
+  shiftOut(DIR_SER, DIR_CLK, MSBFIRST, estado);
+  digitalWrite(DIR_LATCH, HIGH);
+}
+
+void motor(int m, int dir, int vel) {
+  int a = (m == 1) ? M1_A : M2_A;
+  int b = (m == 1) ? M1_B : M2_B;
+  estado &= ~((1 << a) | (1 << b));
+  if (dir > 0) estado |= (1 << a);
+  if (dir < 0) estado |= (1 << b);
+  enviar();
+  ledcWrite(m == 1 ? PWM_M1 : PWM_M2, vel);
+}
+
+void ejecutar(char cmd) {
+  switch (cmd) {
+    case 'F':  // avanzar
+      motor(1, 1, VEL_AVANCE);  motor(2, 1, VEL_AVANCE);
+      break;
+    case 'B':  // retroceder
+      motor(1, -1, VEL_AVANCE); motor(2, -1, VEL_AVANCE);
+      break;
+    case 'L':  // girar a la izquierda
+      motor(1, -1, VEL_GIRO);   motor(2, 1, VEL_GIRO);
+      break;
+    case 'R':  // girar a la derecha
+      motor(1, 1, VEL_GIRO);    motor(2, -1, VEL_GIRO);
+      break;
+    default:   //detener
+      motor(1, 0, 0);           motor(2, 0, 0);
+      break;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(DIR_CLK, OUTPUT);
+  pinMode(DIR_SER, OUTPUT);
+  pinMode(DIR_LATCH, OUTPUT);
+  pinMode(DIR_EN, OUTPUT);
+  digitalWrite(DIR_EN, LOW);       
+  ledcAttach(PWM_M1, 1000, 8);    
+  ledcAttach(PWM_M2, 1000, 8);
+  ejecutar('S');
+
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID, AP_PASS);
+  udp.begin(PUERTO_UDP);
+
+  Serial.print("Red WiFi: ");  Serial.println(AP_SSID);
+  Serial.print("IP del carrito: ");  Serial.println(WiFi.softAPIP());
+  ultimaRecepcion = millis();
+}
+
+void loop() {
+  int tam = udp.parsePacket();
+  while (tam > 0) {
+    char c = udp.read();
+    udp.flush();
+    if (c >= 'a' && c <= 'z') c -= 32;  
+    ultimaRecepcion = millis();
+    if (c != ultimoCmd) {
+      ultimoCmd = c;
+      ejecutar(c);
+      Serial.println(c);
+    }
+    tam = udp.parsePacket();
+  }
+
+  if (millis() - ultimaRecepcion > TIEMPO_SEGURIDAD && ultimoCmd != 'S') {
+    ultimoCmd = 'S';
+    ejecutar('S');
+    Serial.println("Sin senal: detenido");
+  }
+}
