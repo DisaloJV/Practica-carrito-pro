@@ -8,8 +8,7 @@ const uint16_t PUERTO_UDP = 4210;
 const int VEL_AVANCE = 200;
 const int VEL_GIRO   = 170;            
 const unsigned long TIEMPO_SEGURIDAD = 400;  
-
-// ------------------------- Pines -------------------------
+//Pin
 #define DIR_CLK   18
 #define DIR_SER   23
 #define DIR_LATCH 19
